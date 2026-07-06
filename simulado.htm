@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulado Arrais Amador & Motonauta</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        :root {
+            --primary: #0275d8;
+            --success: #28a745;
+            --danger: #dc3545;
+            --bg: #f4f6f9;
+            --text: #333;
+        }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; margin: 0; padding: 20px; }
+        .container { max-width: 800px; margin: 40px auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        h1 { text-align: center; color: var(--primary); }
+        .btn { display: inline-block; background: var(--primary); color: white; padding: 12px 24px; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; font-weight: bold; width: 100%; transition: background 0.2s; text-align: center; box-sizing: border-box; }
+        .btn:hover { opacity: 0.9; }
+        .hidden { display: none; }
+        .loading { text-align: center; font-size: 18px; color: #666; }
+        
+        /* Status do Progresso */
+        .progresso { display: flex; justify-content: space-between; font-size: 15px; color: #666; margin-bottom: 20px; font-weight: bold; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        
+        /* Estilo das Questões Interativas */
+        .enunciado { font-weight: bold; font-size: 18px; margin-bottom: 20px; color: #111; }
+        .alternativas-lista { display: flex; flex-direction: column; gap: 12px; margin-bottom: 25px; }
+        
+        .alternativa { 
+            padding: 14px; 
+            background: #f9f9f9; 
+            border: 2px solid #ddd; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 16px;
+            transition: all 0.2s;
+            text-align: left;
+            width: 100%;
+            display: block;
+            font-family: inherit;
+        }
+        .alternativa:not(.bloqueada):hover { background: #f0f4f8; border-color: #b4d4ff; }
+        
+        /* Cores de Feedback Dinâmico */
+        .alternativa.correta { background: #d4edda !important; border-color: var(--success) !important; color: #155724; font-weight: bold; }
+        .alternativa.errada { background: #f8d7da !important; border-color: var(--danger) !important; color: #721c24; }
+        .alternativa.bloqueada { cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Simulado Arrais Amador & Motonauta</h1>
+    <hr>
+
+    <div id="tela-loading" class="loading">
+        <p>Carregando banco de dados...</p>
+    </div>
+
+    <div id="tela-inicial" class="hidden" style="text-align: center;">
+        <p>Teste seus conhecimentos para a prova de Arrais Amador e Motonauta.</p>
+        <button class="btn" onclick="iniciarSimulado()">Iniciar Simulado</button>
+    </div>
+
+    <div id="tela-prova" class="hidden">
+        <div class="progresso">
+            <span id="info-qtd">Questão: 1/10</span>
+            <span id="info-acertos">Acertos: 0</span>
+        </div>
+        
+        <div id="bloco-questao">
+            <div id="txt-enunciado" class="enunciado"></div>
+            <div id="lista-alternativas" class="alternativas-lista"></div>
+        </div>
+
+        <button id="btn-proxima" class="btn hidden" onclick="proximaQuestao()">Avançar para a próxima</button>
+    </div>
+
+    <div id="tela-resultado" class="hidden" style="text-align: center;">
+        <h2>Resultado da Prova</h2>
+        <p style="font-size: 24px;" id="nota-texto"></p>
+        <button class="btn" onclick="location.reload()">Refazer Nova Prova</button>
+    </div>
+</div>
+
+<script>
+    const URL_QUESTOES = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTyIB6rY2rhH7IMb84kLar7BTEndo3p8W7hnlOav_qvbHr4xj2x0ltWwqBCFseOr0oOm75aKCtTGOX5/pub?gid=0&single=true&output=csv';
+    const URL_REGRAS   = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTyIB6rY2rhH7IMb84kLar7BTEndo3p8W7hnlOav_qvbHr4xj2x0ltWwqBCFseOr0oOm75aKCtTGOX5/pub?gid=386122442&single=true&output=csv';
+
+    let bancoQuestoes = [];
+    let regrasDistribuicao = [];
+    let questoesSorteadas = [];
+
+    // Variáveis de controle de Estado da aplicação
+    let indiceAtual = 0;
+    let totalAcertos = 0;
+    let respondeuQuestaoAtual = false;
+
+    window.addEventListener('DOMContentLoaded', () => {
+        carregarDadosDaPlanilha();
+    });
+
+    function carregarDadosDaPlanilha() {
+        Promise.all([
+            fetch(URL_QUESTOES).then(res => res.text()),
+            fetch(URL_REGRAS).then(res => res.text())
+        ])
+        .then(([csvQuestoes, csvRegras]) => {
+            bancoQuestoes = Papa.parse(csvQuestoes, { header: true, skipEmptyLines: true }).data;
+            regrasDistribuicao = Papa.parse(csvRegras, { header: true, skipEmptyLines: true }).data;
+
+            document.getElementById('tela-loading').classList.add('hidden');
+            document.getElementById('tela-inicial').classList.remove('hidden');
+        })
+        .catch(err => {
+            console.error(err);
+            document.getElementById('tela-loading').innerHTML = "<p style='color:red;'>Erro ao carregar os dados. Verifique as URLs públicas.</p>";
+        });
+    }
+
+    function iniciarSimulado() {
+        questoesSorteadas = [];
+        indiceAtual = 0;
+        totalAcertos = 0;
+
+        regrasDistribuicao.forEach(regra => {
+            const assunto = parseInt(regra.ID.trim(), 10);
+            const qtdDesejada = parseInt(regra.Quantidade, 10);          
+
+            if (isNaN(assunto) || isNaN(qtdDesejada)) return;
+            
+            let filtradas = bancoQuestoes.filter(q => q['Assunto ID'] && parseInt(q['Assunto ID'].trim(), 10) === assunto);
+
+            for (let i = filtradas.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [filtradas[i], filtradas[j]] = [filtradas[j], filtradas[i]];
+            }
+
+            let selecionadas = filtradas.slice(0, qtdDesejada);
+            questoesSorteadas = questoesSorteadas.concat(selecionadas);
+        });
+
+        if (questoesSorteadas.length === 0) {
+            alert("Nenhuma questão encontrada para las regras estipuladas.");
+            return;
+        }
+
+        // Mistura a lista final para que as questões de assuntos diferentes fiquem intercaladas
+        questoesSorteadas.sort(() => Math.random() - 0.5);
+
+        window.addEventListener('beforeunload', travarRecarregamento);
+
+        document.getElementById('tela-inicial').classList.add('hidden');
+        document.getElementById('tela-prova').classList.remove('hidden');
+
+        mostrarQuestaoAtual();
+    }
+
+    // Gerencia a exibição isolada de cada questão
+    function mostrarQuestaoAtual() {
+        respondeuQuestaoAtual = false;
+        document.getElementById('btn-proxima').classList.add('hidden');
+
+        const q = questoesSorteadas[indiceAtual];
+        
+        // Atualiza os indicadores textuais de topo
+        document.getElementById('info-qtd').innerText = `Questão: ${indiceAtual + 1}/${questoesSorteadas.length}`;
+        document.getElementById('info-acertos').innerText = `Acertos: ${totalAcertos}`;
+
+        // Trata a renderização do cabeçalho trazendo o nome textual do Assunto caso exista
+        const rótuloAssunto = q.Assunto ? `[${q.Assunto}] ` : '';
+        document.getElementById('txt-enunciado').innerText = `${indiceAtual + 1}) ${rótuloAssunto}${q.Questão}`;
+
+        // Coleta e filtra alternativas baseando-se no mapeamento exato da tabela tratada
+        let alternativas = [
+            { texto: q['Resposta Correta'], correta: true },
+            { texto: q['Resposta Errada 1'], correta: false },
+            { texto: q['Resposta Errada 2'], correta: false },
+            { texto: q['Resposta Errada 3'], correta: false },
+            { texto: q['Resposta Errada 4'], correta: false }
+        ].filter(alt => alt.texto && alt.texto.trim() !== "");
+
+        // Sorteia a ordem das alternativas na tela
+        alternativas.sort(() => Math.random() - 0.5);
+
+        const listaContainer = document.getElementById('lista-alternativas');
+        listaContainer.innerHTML = '';
+
+        // Cria os botões das alternativas
+        alternativas.forEach(alt => {
+            const btnAlt = document.createElement('button');
+            btnAlt.className = 'alternativa';
+            btnAlt.innerText = alt.texto;
+            btnAlt.dataset.correta = alt.correta; 
+            
+            btnAlt.onclick = () => checarRespostaImediata(btnAlt, listaContainer);
+            listaContainer.appendChild(btnAlt);
+        });
+    }
+
+    // Processa a validação imediata ao clicar
+    function checarRespostaImediata(elementoClicado, container) {
+        if (respondeuQuestaoAtual) return; // Trava a função se já tiver clicado antes
+        respondeuQuestaoAtual = true;
+
+        const ehCorreta = elementoClicado.dataset.correta === "true";
+        const todasAlts = container.querySelectorAll('.alternativa');
+
+        todasAlts.forEach(btn => {
+            btn.classList.add('bloqueada'); // Bloqueia interações de hover e cliques extras
+            
+            // Revela a resposta correta deixando-a verde
+            if (btn.dataset.correta === "true") {
+                btn.classList.add('correta');
+            }
+        });
+
+        if (ehCorreta) {
+            totalAcertos++;
+            document.getElementById('info-acertos').innerText = `Acertos: ${totalAcertos}`;
+        } else {
+            // Se o usuário errar, a alternativa clicada ganha o destaque vermelho
+            elementoClicado.classList.add('errada');
+        }
+
+        // Mostra o botão condicional para avançar à próxima etapa
+        document.getElementById('btn-proxima').classList.remove('hidden');
+    }
+
+    function proximaQuestao() {
+        indiceAtual++;
+
+        if (indiceAtual < questoesSorteadas.length) {
+            mostrarQuestaoAtual();
+        } else {
+            // Finaliza o fluxo e exibe a tela de pontuação consolidada
+            window.removeEventListener('beforeunload', travarRecarregamento);
+            
+            const total = questoesSorteadas.length;
+            const percentual = Math.round((totalAcertos / total) * 100);
+            
+            document.getElementById('nota-texto').innerHTML = `Você terminou o simulado!<br>Acertou <strong>${totalAcertos}</strong> de <strong>${total}</strong> questões.<br>Aproveitamento total: <strong>${percentual}%</strong>`;
+            
+            document.getElementById('tela-prova').classList.add('hidden');
+            document.getElementById('tela-resultado').classList.remove('hidden');
+        }
+    }
+
+    function travarRecarregamento(e) {
+        e.preventDefault();
+        e.returnValue = '';
+    }
+</script>
+
+</body>
+</html>
